@@ -47,6 +47,10 @@ from formats.gltf import save_glb  # noqa: E402
     ("Agua de piscina", None, "water"),
     ("Madeira", None, "satin"),
     ("mat3", "piscina_azul.png", "water"),
+    # An accented letter goes on with the word: «marès» is a limestone, not the sea.
+    ("Marès_junta", "mares_1.jpg", "matte"),
+    ("MARÈS", None, "matte"),
+    ("Mar_Menor", None, "water"),
 ])
 def test_the_finish_is_guessed_from_the_name(name, picture, expected):
     assert fin.guess(name, picture) == expected

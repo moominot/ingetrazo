@@ -270,13 +270,18 @@ def blender_values(render, maps=()) -> dict | None:
 # Keywords, Spanish / English / Portuguese, matched as whole words or word
 # starts in the name and the picture's file name. Order matters: water and
 # glass before gloss (a «vidrio pulido» is glass), metal before gloss.
+#: The letters a word may go on with: after one of these a short keyword has not
+#: ended («Marès», a limestone, is not «mar»). Spanish, Portuguese, Catalan,
+#: French and German accents.
+_LETTER = "a-záàâãäçéèêëíìîïñóòôõöúùûüß"
+
+# Short words must end there: «mar» is the sea, «Marble» is stone.
 _WORDS = (
-    # Short words must end there: «mar» is the sea, «Marble» is stone.
     ("water", r"agua|water|pool|piscina|pileta|espejo[_ ]de[_ ]agua|"
-              r"(?:lago|lake|mar|sea)(?![a-záéíóúñç])|ocean|oc[eé]ano|[aá]gua"),
+              r"(?:lago|lake|mar|sea)(?![" + _LETTER + r"])|ocean|oc[eé]ano|[aá]gua"),
     ("glass", r"vidri|glass|cristal|crystal|vitral|window[_ ]?pane|"
               r"mampara|vidro"),
-    ("metal", r"metal|acero|steel|a[cç]o(?![a-záéíóúñç])|alumin|hierro|"
+    ("metal", r"metal|acero|steel|a[cç]o(?![" + _LETTER + r"])|alumin|hierro|"
               r"iron|ferro|chrom|"
               r"cromo|inox|bronce|bronze|cobre|copper|lat[oó]n|brass|"
               r"galvaniz|zinc|zinco|titani"),
@@ -287,7 +292,7 @@ _WORDS = (
     ("satin", r"madera|wood|madeira|parquet|parquet|laminad|laminate|"
               r"cuero|leather|couro|satin|satinad|semi"),
 )
-_RX = [(f, re.compile(r"(?:^|[^a-záéíóúñç])(?:" + pat + r")", re.IGNORECASE))
+_RX = [(f, re.compile(r"(?:^|[^" + _LETTER + r"])(?:" + pat + r")", re.IGNORECASE))
        for f, pat in _WORDS]
 
 
