@@ -277,6 +277,16 @@ class ShadowSettings:
         )
 
 
+def _scene_site(scene) -> tuple[float, float]:
+    """``(lat, lon)`` of the model, or the fallback site."""
+    datum = getattr(scene, "georef", None)
+    lat = getattr(datum, "lat", None)
+    lon = getattr(datum, "lon", None)
+    if lat is None or lon is None:
+        return DEFAULT_LAT, DEFAULT_LON
+    return lat, lon
+
+
 def scene_sun_direction(scene):
     """Unit vector toward the sun for ``scene``'s shadow settings, in model
     axes — ``None`` when there is nothing to cast (shadows off, night, or a
@@ -286,11 +296,7 @@ def scene_sun_direction(scene):
     sh = getattr(scene, "shadows", None)
     if sh is None or not getattr(sh, "enabled", False):
         return None
-    datum = getattr(scene, "georef", None)
-    lat = getattr(datum, "lat", None)
-    lon = getattr(datum, "lon", None)
-    if lat is None or lon is None:
-        lat, lon = DEFAULT_LAT, DEFAULT_LON
+    lat, lon = _scene_site(scene)
     try:
         when = sh.when_utc(lon, year=_dt.date.today().year)
     except ValueError:
@@ -299,3 +305,106 @@ def scene_sun_direction(scene):
     # turned by the north angle — the datum's, or Tools ▸ North's when
     # there is no location yet.
     return turn_sun_to_model(scene, sun_direction(lat, lon, when))
+
+
+# ---- The sun between two scenes -----------------------------------------------
+#: Sine of the height (3 degrees) under which the shadows of a moving sun
+#: fade out: they grow endless as it sets, and would vanish at once.
+_LOW_SUN = math.sin(math.radians(3.0))
+
+
+@dataclass(frozen=True)
+class SunMoment:
+    """The sun of one instant on the way from a scene to the next."""
+
+    #: Unit vector toward the sun in model axes; ``None`` = no shadows.
+    direction: tuple[float, float, float] | None
+    #: As ``ShadowSettings.darkness``: 1 leaves the shade as bright as the
+    #: light, which looks the same as no shadows at all.
+    darkness: float
+
+
+def _clock(sh: ShadowSettings, lon: float, year: int) -> tuple[int, float]:
+    """``sh``'s date as a day of ``year`` and its clock as minutes of UTC,
+    which may fall outside 0-1440. ``ValueError``: no such date."""
+    off = (sh.utc_offset if sh.utc_offset is not None
+           else default_utc_offset(lon))
+    day = datetime(year, sh.month, sh.day).timetuple().tm_yday - 1
+    return day, sh.hour * 60.0 + sh.minute - off * 60.0
+
+
+def _sun_at(scene, year: int, day: float, minutes: float):
+    """The sun in model axes ``day`` days into ``year`` and ``minutes`` into
+    the day (UTC). Between two days it goes evenly from one to the other,
+    so a slow change of date does not advance in steps."""
+    lat, lon = _scene_site(scene)
+    whole = math.floor(day)
+    part = day - whole
+    when = datetime(year, 1, 1) + timedelta(days=whole, minutes=minutes)
+    d = sun_direction(lat, lon, when)
+    if part > 1e-9:
+        e = sun_direction(lat, lon, when + timedelta(days=1))
+        if d is None or e is None:
+            d = d if part < 0.5 else e
+        else:
+            mix = [x + (y - x) * part for x, y in zip(d, e)]
+            n = math.sqrt(sum(v * v for v in mix))
+            d = tuple(v / n for v in mix)
+    return turn_sun_to_model(scene, d)
+
+
+def sun_changes(a: ShadowSettings, b: ShadowSettings) -> bool:
+    """Whether the sun or its shadows look different from ``a`` to ``b``."""
+    if not (a.enabled or b.enabled):
+        return False
+    return any(getattr(a, k) != getattr(b, k) for k in (
+        "enabled", "month", "day", "hour", "minute", "darkness",
+        "utc_offset"))
+
+
+def sun_between(scene, a: ShadowSettings, b: ShadowSettings,
+                u: float) -> SunMoment | None:
+    """The sun a fraction ``u`` (0-1, eased or not) of the way from ``a`` to
+    ``b``, or ``None`` when nothing moves and the scene's own sun serves.
+
+    The clock and the date run from one to the other, each on its own (a
+    summer and a winter noon stay noon all the way), the date the short way
+    round the year. So the sun follows its real path over the site instead
+    of cutting across the sky, and a scene at night sees it set. With the
+    shadows off at one end the sun stays put and they fade."""
+    if not sun_changes(a, b):
+        return None
+    u = max(0.0, min(1.0, u))
+    _lat, lon = _scene_site(scene)
+    year = datetime.now().year
+
+    def clock(sh):
+        if not sh.enabled:
+            return None
+        try:
+            return _clock(sh, lon, year)
+        except ValueError:              # a date that does not exist: no sun
+            return None
+    ca, cb = clock(a), clock(b)
+    if ca is None and cb is None:
+        return SunMoment(None, 1.0)
+    if ca is None or cb is None:
+        (day, minutes), sh, share = ((ca, a, 1.0 - u) if cb is None
+                                     else (cb, b, u))
+        return SunMoment(_sun_at(scene, year, day, minutes),
+                         1.0 - (1.0 - sh.darkness) * share)
+    days = cb[0] - ca[0]
+    if days > 182:
+        days -= 365
+    elif days < -182:
+        days += 365
+    d = _sun_at(scene, year, ca[0] + days * u, ca[1] + (cb[1] - ca[1]) * u)
+    if d is None:
+        return SunMoment(None, 1.0)
+    # Fade near the horizon, but never under the height an end stands at:
+    # each end must look exactly as its scene does.
+    low = min([_LOW_SUN] + [e[2] for e in (_sun_at(scene, year, *ca),
+                                           _sun_at(scene, year, *cb))
+                            if e is not None])
+    shade = 1.0 - (a.darkness + (b.darkness - a.darkness) * u)
+    return SunMoment(d, 1.0 - shade * min(1.0, d[2] / low))

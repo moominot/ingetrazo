@@ -328,10 +328,8 @@ class RenderMixin:
             self._program.setUniformValue(self._loc_shadow_map, 1)
             self._program.setUniformValue(self._loc_light_vp,
                                           self._shadow_vp)
-            sh = getattr(self.scene, "shadows", None)
             self._program.setUniformValue1f(
-                self._loc_shadow_dark,
-                float(getattr(sh, "darkness", 0.55)))
+                self._loc_shadow_dark, self._shadow_dark_now())
             # Small constant margin on the receiver; the heavy lifting is
             # the slope-scaled bias the CASTER writes (depth.frag) — a
             # constant big enough to silence grazing faces peeled every
@@ -1365,6 +1363,8 @@ class RenderMixin:
                 len(getattr(self, "_tex_cache", None) or ()),
                 id(getattr(self, "_frame_shadow", None)),
                 getattr(self, "_shadow_key", None),
+                # Shadows that fade on the way to a scene (sun_moment).
+                self._shadow_dark_now(),
                 # Soft shadows (#1281): set from Preferences, a still view
                 # kept the old level until the camera moved (Windows round
                 # 0.6.2).

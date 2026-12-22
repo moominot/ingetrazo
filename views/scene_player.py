@@ -3,9 +3,9 @@
 """The scene player: glides the viewport's camera to a scene, or runs
 through every scene in turn (core/scene_animation.py has the maths).
 
-- ``glide_to``: showing a scene. The camera slides there; on arrival the
-  scene's layers, style, section… come in (the Scenes panel's
-  ``finish_view``).
+- ``glide_to``: showing a scene. The camera slides there and the sun goes
+  from the shadows shown to the scene's; on arrival its layers, style,
+  section… come in (the Scenes panel's ``finish_view``).
 - ``play``: the run. From the scene after the one shown, one after another
   in the order of the tabs, waiting on each, round and round until
   stopped.
@@ -22,7 +22,8 @@ import time
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 
-from core.scene_animation import Pose, Run, glide
+from core.saved_views import sun_on_the_way
+from core.scene_animation import Pose, Run, glide, share
 
 #: Milliseconds between two frames (~60 per second).
 FRAME_MS = 16
@@ -70,7 +71,8 @@ class ScenePlayer(QObject):
         self.cancel()
         viewport = self._window.viewport
         a, b = Pose.of_camera(viewport.camera), Pose.of_view(view)
-        if seconds <= 0.0 or a.close_to(b):
+        if seconds <= 0.0 or (a.close_to(b) and sun_on_the_way(
+                viewport.scene, view, 0.0) is None):
             return False
         self._glide = (a, b, float(seconds), view)
         self._arrive = arrive
@@ -126,6 +128,7 @@ class ScenePlayer(QObject):
     def _end(self) -> None:
         self._timer.stop()
         if self._viewport is not None:
+            self._viewport.sun_moment = None     # the scene's own again
             try:
                 self._viewport.removeEventFilter(self)
             except RuntimeError:             # the viewport went with its doc
@@ -157,6 +160,8 @@ class ScenePlayer(QObject):
             pose = glide(a, b, seconds, t)
             pose.put_on(camera)
             self._last = pose
+            viewport.sun_moment = sun_on_the_way(viewport.scene, view,
+                                                 share(seconds, t))
             viewport.update()
             if t >= seconds:
                 arrive = self._arrive
@@ -179,8 +184,15 @@ class ScenePlayer(QObject):
                 self._arrive(view)
             # Arriving may change the camera's projection (a parallel
             # scene): what it holds now is the player's own doing.
-            if self.is_active():
-                self._last = Pose.of_camera(camera)
+            if not self.is_active():
+                return
+            self._last = Pose.of_camera(camera)
+        # After the arrival, which leaves the shadows the next glide starts
+        # from in the scene.
+        to, u = self._run.heading(t)
+        viewport.sun_moment = (sun_on_the_way(viewport.scene,
+                                              self._views[to], u)
+                               if to >= 0 else None)
 
     # ---- The user takes the view back ---------------------------------------
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 — Qt override

@@ -360,6 +360,18 @@ def apply_shadow_state(scene, raw: dict) -> None:
     scene.shadows.__dict__.update(fresh.__dict__)
 
 
+def sun_on_the_way(scene, view, u: float):
+    """The sun a fraction ``u`` of the way from ``scene``'s shadows to those
+    of ``view`` (:class:`core.sun.SunMoment`), or ``None`` when it does not
+    move: the same sun, or a view that remembers none."""
+    raw = getattr(view, "shadows", None)
+    now = getattr(scene, "shadows", None)
+    if raw is None or now is None:
+        return None
+    from core.sun import ShadowSettings, sun_between
+    return sun_between(scene, now, ShadowSettings.from_dict(raw), u)
+
+
 def georef_objects(scene) -> list[tuple[str, object]]:
     """The scene's geographic display objects as ``(key, obj_or_None)``:
     the flat base map (``"map"``), the 3D terrain and the survey mesh."""

@@ -290,8 +290,9 @@ def export_video(window, path, width: int, height: int, fps: int,
     called after every frame; returning False cancels (what was written is
     removed). Returns the frames written, or 0 when cancelled. Raises
     :class:`VideoError` when it cannot be written."""
-    from core.saved_views import SavedView, shown_state
-    from core.scene_animation import Pose, video_at, video_frame_count
+    from core.saved_views import SavedView, shown_state, sun_on_the_way
+    from core.scene_animation import (Pose, video_at, video_frame_count,
+                                      video_heading)
     viewport = window.viewport
     scene = viewport.scene
     views = list(getattr(scene, "saved_views", []) or [])
@@ -329,6 +330,9 @@ def export_video(window, path, width: int, height: int, fps: int,
                 if shown_state(scene) != state:
                     scene.version += 1
             pose.put_on(camera)
+            to, u = video_heading(poses, anim.transition, anim.pause, i / fps)
+            viewport.sun_moment = (sun_on_the_way(scene, views[to], u)
+                                   if to >= 0 else None)
             camera.aspect = width / height
             image = viewport.render_image(width, height, overlays=same_shape,
                                           annotations_only=True,
@@ -343,6 +347,7 @@ def export_video(window, path, width: int, height: int, fps: int,
         done = True
         return writer.frames
     finally:
+        viewport.sun_moment = None
         if not done:                        # cancelled or failed: no half file
             writer.discard()
         state = shown_state(scene)

@@ -8,10 +8,12 @@ pause, glide…). The viewport's player (``views/scene_player.py``) asks it
 for the pose of the moment and paints it; an export of the run as a video
 can ask it for the pose of every frame the same way.
 
-Only the camera moves. The rest of what a scene recalls — layers, style,
-section, shadows, hidden objects — changes once, when the camera arrives:
-it is the destination's, and changing it on every frame would rebuild the
-model's caches sixty times a second.
+The camera moves, and the sun with it: from the date and time of one scene
+to those of the next (``core.sun.sun_between``). The rest of what a scene
+recalls — layers, style, section, hidden objects — changes once, when the
+camera arrives: it is the destination's, and changing it on every frame
+would rebuild the model's caches sixty times a second. The sun only redraws
+its shadow map, and only on the way between two scenes whose sun differs.
 
 The glide, per term of the orbit camera:
 
@@ -178,11 +180,16 @@ def between(a: Pose, b: Pose, u: float) -> Pose:
                 lerp(a.fov_deg, b.fov_deg), perspective, two_point)
 
 
+def share(seconds: float, t: float) -> float:
+    """How far a glide of ``seconds`` is after ``t``: 0…1, eased."""
+    if seconds <= 0.0 or t >= seconds:
+        return 1.0
+    return ease(t / seconds)
+
+
 def glide(a: Pose, b: Pose, seconds: float, t: float) -> Pose:
     """The pose ``t`` seconds into a glide of ``seconds`` from a to b."""
-    if seconds <= 0.0 or t >= seconds:
-        return b
-    return between(a, b, ease(t / seconds))
+    return between(a, b, share(seconds, t))
 
 
 class Run:
@@ -232,6 +239,19 @@ class Run:
         return glide(self.poses[last], self.poses[i], self.transition,
                      into), last
 
+    def heading(self, t: float) -> tuple:
+        """The index of the scene the run glides to at ``t`` seconds and
+        how far it is (0…1, eased), or ``(-1, 0.0)`` while it stays."""
+        n, leg = len(self.poses), self.leg
+        if n == 0 or leg <= 0.0:
+            return -1, 0.0
+        t = max(0.0, t)
+        k = int(t // leg)
+        into = t - k * leg
+        if (not self.loop and k >= n) or into >= self.transition:
+            return -1, 0.0
+        return k % n, share(self.transition, into)
+
 
 # ---- A video of the run ------------------------------------------------------
 # The same glide and pause, once through the scenes and no round: the
@@ -270,3 +290,14 @@ def video_at(poses: list, transition: float, pause: float, t: float) -> tuple:
     run = Run(poses[0], poses[1:], transition, pause, loop=False)
     pose, reached = run.at(t - pause)
     return pose, reached + 1
+
+
+def video_heading(poses: list, transition: float, pause: float,
+                  t: float) -> tuple:
+    """As :meth:`Run.heading`, ``t`` seconds into the video."""
+    pause = max(0.0, pause)
+    if t < pause or len(poses) < 2:
+        return -1, 0.0
+    i, u = Run(poses[0], poses[1:], transition, pause,
+               loop=False).heading(t - pause)
+    return (i + 1, u) if i >= 0 else (-1, 0.0)

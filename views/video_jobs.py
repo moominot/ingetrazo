@@ -105,8 +105,8 @@ class VideoJob:
     def step(self) -> None:
         """Render and write the next frame; finish the file after the last.
         The user's view is back before the frame goes to the encoder."""
-        from core.saved_views import SavedView, shown_state
-        from core.scene_animation import video_at
+        from core.saved_views import SavedView, shown_state, sun_on_the_way
+        from core.scene_animation import video_at, video_heading
         vp = self.viewport
         scene = vp.scene
         if scene is not self.scene:
@@ -129,6 +129,10 @@ class VideoJob:
             if videos != users:
                 scene.version += 1
             pose.put_on(cam)
+            to, u = video_heading(self.poses, anim.transition, anim.pause,
+                                  self.frames / self.fps)
+            vp.sun_moment = (sun_on_the_way(scene, self.views[to], u)
+                             if to >= 0 else None)
             cam.aspect = self.width / self.height
             # Annotations are drawn for the widget's shape: only a video of
             # that shape carries them where they belong (as export_video).
@@ -140,6 +144,7 @@ class VideoJob:
                 annotations_only=True,
                 transparent=self.fmt == PNG and self.transparent)
         finally:
+            vp.sun_moment = None
             during = shown_state(scene)
             before.apply(scene, cam)
             cam.aspect = aspect

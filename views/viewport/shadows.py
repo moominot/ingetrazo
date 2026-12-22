@@ -48,6 +48,11 @@ class ShadowMixin:
     #: shadow — the sun passes through glass.
     _SHADOW_OPACITY_MIN = 0.7
 
+    #: The sun on the way between two scenes (:class:`core.sun.SunMoment`):
+    #: set by the scene player and the videos for as long as they move it,
+    #: instead of writing passing times into the document's shadows.
+    sun_moment = None
+
     def _translucent_shadows(self) -> bool:
         """Whether translucent casters let the sun through (#1387): the
         scene's Shadows setting."""
@@ -64,8 +69,17 @@ class ShadowMixin:
             return None
         if self.plano_style is not None:
             return None
+        if self.sun_moment is not None:
+            return self.sun_moment.direction
         from core.sun import scene_sun_direction
         return scene_sun_direction(self.scene)
+
+    def _shadow_dark_now(self) -> float:
+        """The brightness of the shade in this frame."""
+        if self.sun_moment is not None:
+            return float(self.sun_moment.darkness)
+        return float(getattr(getattr(self.scene, "shadows", None),
+                             "darkness", 0.55))
 
     def _stroke_px(self) -> float:
         """One logical pixel in framebuffer pixels: the screen's scale, or
@@ -877,7 +891,6 @@ class ShadowMixin:
         sun = self._sun_dir_now()
         if sun is None:
             return None
-        sh = getattr(self.scene, "shadows", None)
         return (
             int(width), int(height), getattr(self.scene, "version", 0),
             id(getattr(self.scene, "mesh", None)),
@@ -890,7 +903,7 @@ class ShadowMixin:
                 "shadow_fill", "shadow_hatch_spacing", "shadow_outline",
                 "shadow_outline_width", "shadow_hatch_angle", "shadow_hatch_width",
                 "shadow_linetype", "shadow_color", "edge_color")),
-            float(getattr(sh, "darkness", 0.55)),
+            self._shadow_dark_now(),
             bool(getattr(self.scene, "show_section_cuts", True)),
             # Every cut that clips the frame (a plane, or the six faces of
             # a section box): it read the single _clip_vec of before the
